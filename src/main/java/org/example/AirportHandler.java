@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Map;
 
 public class AirportHandler implements HttpHandler {
 
@@ -23,120 +22,31 @@ public class AirportHandler implements HttpHandler {
     }
 
     @Override
-    public void handle(HttpExchange exchange) throws IOException {
+    public void handle(HttpExchange exchange)
+            throws IOException {
 
-        try {
-            String method = exchange.getRequestMethod();
-
-            switch (method) {
-                case "GET":
-                    handleGet(exchange);
-                    break;
-                case "POST":
-                    handlePost(exchange);
-                    break;
-                case "PATCH":
-                    handlePatch(exchange);
-                    break;
-                case "DELETE":
-                    handleDelete(exchange);
-                    break;
-                default:
-                    exchange.sendResponseHeaders(405, -1);
-            }
-
-        } catch (RuntimeException e) {
-            sendJson(exchange, 500, Map.of("error", "Internal Server Error"));
-        }
-    }
-
-    private void handleGet(HttpExchange exchange) throws IOException {
-        String code = extractCode(exchange);
-
-        if (code == null) {
-            List<Airport> airports = service.getAll();
-            sendJson(exchange, 200, airports);
-
-        } else {
-            try {
-                Airport airport = service.getByCode(code);
-                sendJson(exchange, 200, airport);
-            } catch (RuntimeException e) {
-                sendJson(exchange, 404, Map.of("error", "Not found"));
-            }
-        }
-    }
-
-    private void handleDelete(HttpExchange exchange) throws IOException {
-
-        String code = extractCode(exchange);
-
-        if (code == null) {
-            sendJson(exchange, 400, Map.of("error", "Code required"));
+        if (!exchange.getRequestMethod()
+                .equalsIgnoreCase("GET")) {
+            exchange.sendResponseHeaders(405, -1);
             return;
         }
 
-        try {
-            service.delete(code);
-            System.out.println("DELETE FINISHED");
-            exchange.sendResponseHeaders(204, -1);
-        } catch (RuntimeException | IOException e) {
-            sendJson(exchange, 404, Map.of("error", "Not found"));
-        }
-    }
+        List<Airport> airports =
+                service.getAllAirports();
 
-    private void handlePatch(HttpExchange exchange) throws IOException {
-        String code = extractCode(exchange);
+        String json = gson.toJson(airports);
 
-        if (code == null) {
-            sendJson(exchange, 400, Map.of("error", "Code required"));
-            return;
-        }
+        byte[] bytes =
+                json.getBytes(StandardCharsets.UTF_8);
 
-        String body = readBody(exchange);
-        Airport airport = gson.fromJson(body, Airport.class);
+        exchange.getResponseHeaders()
+                .set("Content-Type",
+                        "application/json; charset=UTF-8");
 
-        try {
-            service.update(code, airport);
-            sendJson(exchange, 200, Map.of("message", "Updated"));
-        } catch (RuntimeException e) {
-            sendJson(exchange, 404, Map.of("error", "Not found"));
-        }
-    }
+        exchange.sendResponseHeaders(200, bytes.length);
 
-    private void handlePost(HttpExchange exchange) throws IOException {
-        String body = readBody(exchange);
-
-        Airport airport = gson.fromJson(body, Airport.class);
-
-        service.create(airport);
-
-        sendJson(exchange, 201, airport);
-    }
-
-    private String extractCode(HttpExchange exchange) {
-        String path = exchange.getRequestURI().getPath();
-        String[] parts = path.split("/");
-
-        if (parts.length == 3) {
-            return parts[2];
-        }
-        return null;
-    }
-
-    private String readBody(HttpExchange exchange) throws IOException {
-        return new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-    }
-
-    private void sendJson(HttpExchange exchange, int status, Object data) throws IOException {
-
-        String json = gson.toJson(data);
-        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
-
-        exchange.getResponseHeaders().set("Content-Type", "application/json");
-        exchange.sendResponseHeaders(status, bytes.length);
-
-        try (OutputStream os = exchange.getResponseBody()) {
+        try (OutputStream os =
+                     exchange.getResponseBody()) {
             os.write(bytes);
         }
     }
